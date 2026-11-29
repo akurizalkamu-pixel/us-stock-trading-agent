@@ -1,0 +1,29 @@
+
+name: US Stock Trading Agent
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  agent-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Initialize Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check agent environment
+        run: |
+          python --version
+          echo "US Stock Trading Agent"
+          echo "Workflow is running successfully."
+          echo "Trading mode: PAPER ONLY"
+          echo "Broker execution: DISABLED"
+          echo "Waiting for agent implementation."
