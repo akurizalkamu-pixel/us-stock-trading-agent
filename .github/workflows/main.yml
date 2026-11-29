@@ -9,21 +9,129 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: us-stock-agent
+  cancel-in-progress: false
+
 jobs:
-  agent-check:
+  paper-analysis:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
-      - name: Initialize Python
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Check agent environment
+      - name: Install dependencies
         run: |
-          python --version
-          echo "US Stock Trading Agent"
-          echo "Workflow is running successfully."
-          echo "Trading mode: PAPER ONLY"
-          echo "Broker execution: DISABLED"
-          echo "Waiting for agent implementation."
+          python -m pip install --upgrade pip
+          pip install yfinance pandas numpy
+
+      - name: Run paper trading analysis
+        env:
+          STARTING_CAPITAL_USD: "11.05"
+          RISK_PERCENT: "1"
+          TRADING_MODE: "PAPER"
+        run: |
+          cat > agent.py <<'PY'
+          import os
+          import yfinance as yf
+          import pandas as pd
+          import numpy as np
+
+          CAPITAL = float(os.getenv("STARTING_CAPITAL_USD", "11.05"))
+          RISK = float(os.getenv("RISK_PERCENT", "1")) / 100
+          WATCHLIST = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMZN"]
+
+          print("=" * 45)
+          print("US STOCK TRADING AGENT v1.0")
+          print("MODE: PAPER ONLY")
+          print("BROKER EXECUTION: DISABLED")
+          print(f"CAPITAL: ${CAPITAL:.2f}")
+          print(f"RISK BUDGET: ${CAPITAL * RISK:.4f}")
+          print("=" * 45)
+
+          for ticker in WATCHLIST:
+              try:
+                  df = yf.download(
+                      ticker,
+                      period="1y",
+                      interval="1d",
+                      auto_adjust=True,
+                      progress=False
+                  )
+
+                  if df.empty or len(df) < 205:
+                      print(f"{ticker}: NO DATA / INSUFFICIENT HISTORY")
+                      continue
+
+                  close = df["Close"].squeeze()
+                  high = df["High"].squeeze()
+                  low = df["Low"].squeeze()
+                  volume = df["Volume"].squeeze()
+
+                  ema50 = close.ewm(span=50).mean()
+                  ema200 = close.ewm(span=200).mean()
+
+                  delta = close.diff()
+                  gain = delta.clip(lower=0).rolling(14).mean()
+                  loss = -delta.clip(upper=0).rolling(14).mean()
+                  rs = gain / loss.replace(0, np.nan)
+                  rsi = 100 - (100 / (1 + rs))
+
+                  tr = pd.concat([
+                      high - low,
+                      (high - close.shift()).abs(),
+                      (low - close.shift()).abs()
+                  ], axis=1).max(axis=1)
+
+                  atr = tr.rolling(14).mean()
+                  avg_volume = volume.rolling(20).mean()
+
+                  price = float(close.iloc[-1])
+                  e50 = float(ema50.iloc[-1])
+                  e200 = float(ema200.iloc[-1])
+                  rsi_now = float(rsi.iloc[-1])
+                  atr_now = float(atr.iloc[-1])
+                  vol_now = float(volume.iloc[-1])
+                  vol_avg = float(avg_volume.iloc[-1])
+
+                  stop = price - (2 * atr_now)
+                  risk_per_share = price - stop
+                  risk_budget = CAPITAL * RISK
+
+                  qty = risk_budget / risk_per_share if risk_per_share > 0 else 0
+
+                  trend = price > e50 and e50 > e200
+                  momentum = 50 <= rsi_now <= 70
+                  volume_ok = vol_now > vol_avg
+
+                  signal = "WATCH"
+                  if trend and momentum and volume_ok:
+                      signal = "PAPER BUY CANDIDATE"
+
+                  print(f"\n{ticker}: {signal}")
+                  print(f"Price: ${price:.2f}")
+                  print(f"EMA50: ${e50:.2f} | EMA200: ${e200:.2f}")
+                  print(f"RSI14: {rsi_now:.1f}")
+                  print(f"ATR14: ${atr_now:.2f}")
+                  print(f"Stop reference: ${stop:.2f}")
+                  print(f"Theoretical fractional qty: {qty:.6f}")
+                  print("Execution: DISABLED")
+
+              except Exception as error:
+                  print(f"{ticker}: DATA/ANALYSIS ERROR: {error}")
+
+          print("\nAnalysis completed. No real orders were placed.")
+          PY
+
+          python agent.py
+
+      - name: Finish
+        if: always()
+        run: echo "Paper analysis workflow finished."
