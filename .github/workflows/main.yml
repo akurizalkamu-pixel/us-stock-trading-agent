@@ -130,7 +130,8 @@ jobs:
           print("\nAnalysis completed. No real orders were placed.")
           PY
 
-          python agent.py 2>&1 | tee analysis.txt
+          set -o pipefail
+python agent.py | tee analysis.txt
 
       - name: Send Telegram report
         if: always()
@@ -145,6 +146,25 @@ jobs:
               --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
               --data-urlencode "text=${REPORT}"
           fi
+
+      - name: Send analysis to Telegram
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ ! -f analysis.txt ]; then
+            MESSAGE="US Stock Trading Agent: Analisis gagal dijalankan. Periksa GitHub Actions."
+          else
+            MESSAGE="$(cat analysis.txt)"
+          fi
+
+          MESSAGE="${MESSAGE:0:3900}"
+
+          curl -sS -X POST \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MESSAGE}"
 
       - name: Finish
         if: always()
