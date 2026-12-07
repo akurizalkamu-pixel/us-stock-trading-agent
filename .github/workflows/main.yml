@@ -131,7 +131,7 @@ jobs:
           PY
 
           set -o pipefail
-python agent.py | tee analysis.txt
+          python agent.py | tee analysis.txt
 
       - name: Send Telegram report
         if: always()
